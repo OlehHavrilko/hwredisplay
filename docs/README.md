@@ -12,6 +12,7 @@ HardwareDisplay превращает Android-телефон в настраив�
 | [PROTOCOL.md](PROTOCOL.md) | Спецификация v1 с примерами сообщений, сопряжением и восстановлением потока. |
 | [ANDROID_CLIENT.md](ANDROID_CLIENT.md) | Состав Android-клиента, реализованные правила протокола и журнал проверок. |
 | [PRESETS.md](PRESETS.md) | Формат файла пресета: поля, импорт, экспорт. |
+| [RELEASING.md](RELEASING.md) | Выпуск по тегу, GitHub Actions, ключи подписи, установщик. |
 | [HOST_DESKTOP.md](HOST_DESKTOP.md) | Датчики GPU, дисков и температур, работа без окна в трее, сбор по требованию, автозапуск, брандмауэр и измерения нагрузки. |
 
 ## Состояние прототипа
@@ -81,6 +82,14 @@ hardwareDisplay/
     capture-window.ps1          Снимок окна хоста для проверки интерфейса
     ui-smoke.ps1                Проверка окна через UI Automation: запуск, стоп, повторный запуск
     publish-release.ps1         Публикация релиза GitHub с артефактами
+    build-installer.ps1         Сборка MSI и портативного EXE
+    sign-windows.ps1            Подпись EXE и MSI сертификатом Authenticode
+    set-github-secrets.py       Загрузка ключей в секреты репозитория
+  .github/workflows/release.yml Сборка и публикация релиза по тегу
+  packaging/
+    windows/HardwareDisplay.wxs Установщик MSI (WiX)
+    release-notes.md            Описание релиза
+    sbom/, THIRD-PARTY-NOTICES.zip  Ведомости зависимостей и уведомления
   tools/
     protocol-smoke.py           Сторонний клиент протокола для проверки живого сервера
     phone.ps1                   Скриншоты, разметка и ввод на подключённом телефоне

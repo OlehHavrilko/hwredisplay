@@ -67,6 +67,6 @@
 adb install -r android\app\build\outputs\apk\debug\app-arm64-v8a-debug.apk
 ```
 
-Release-сборка включает R8, упаковку ресурсов и разделение по ABI: arm64 около 8 МБ, armeabi-v7a около 6,4 МБ, x86_64 около 9 МБ (для эмулятора). Подпись пока отладочная — выпускной ключ относится к этапу подготовки сборок.
+Release-сборка включает R8, упаковку ресурсов и разделение по ABI: arm64 около 8 МБ, armeabi-v7a около 6,4 МБ, x86_64 около 9 МБ (для эмулятора). Подпись — релизный ключ HardwareDisplay из `.tooling/signing` или секретов CI; без ключа сборка падает на отладочную и предупреждает об этом. [RELEASING.md](RELEASING.md) описывает секреты и выпуск.
 
 `scripts\dev-env.ps1` задаёт `JAVA_HOME`, `ANDROID_HOME`, `GRADLE_USER_HOME` и `NUGET_PACKAGES` внутри `.tooling` и заполняет переменные `ProgramFiles`, без которых NuGet на этой машине падает. `tools\phone.ps1` помогает проверять приложение на подключённом телефоне: `shot` (скриншот), `text` (список элементов), `tap`, `swipe`, `key`, `type`.

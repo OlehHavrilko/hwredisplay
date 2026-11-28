@@ -19,3 +19,8 @@ captures/
 .kotlin/
 
 .codex/
+
+*.jks
+*.keystore
+*.pfx
+keystore.properties

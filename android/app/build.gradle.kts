@@ -1,9 +1,36 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
 }
+
+// Ключ подписи не лежит в git: локально он в .tooling/signing, в CI — из секретов.
+val signingProperties = Properties().apply {
+    val local = rootProject.file("../.tooling/signing/keystore.properties")
+    if (local.exists()) {
+        local.inputStream().use { load(it) }
+    }
+}
+
+val signingKeystore: File? = run {
+    val fromEnv = System.getenv("HD_KEYSTORE")
+    val path = when {
+        !fromEnv.isNullOrBlank() -> fromEnv
+        else -> signingProperties.getProperty("storeFile")
+            ?.let { rootProject.file("../.tooling/signing/$it").absolutePath }
+    }
+    path?.let { file(it) }?.takeIf { it.exists() }
+}
+
+val signingStorePassword = System.getenv("HD_KEYSTORE_PASSWORD")
+    ?: signingProperties.getProperty("storePassword")
+val signingKeyAlias = System.getenv("HD_KEY_ALIAS")
+    ?: signingProperties.getProperty("keyAlias")
+val signingKeyPassword = System.getenv("HD_KEY_PASSWORD")
+    ?: signingProperties.getProperty("keyPassword")
 
 android {
     namespace = "dev.hardwaredisplay"
@@ -13,9 +40,23 @@ android {
         applicationId = "dev.hardwaredisplay"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = (project.findProperty("hdVersionCode") as String?)?.toIntOrNull() ?: 2
+        versionName = (project.findProperty("hdVersionName") as String?) ?: "0.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (signingKeystore != null && !signingStorePassword.isNullOrEmpty() && !signingKeyAlias.isNullOrEmpty()) {
+            create("release") {
+                storeFile = signingKeystore
+                storePassword = signingStorePassword
+                keyAlias = signingKeyAlias
+                keyPassword = signingKeyPassword ?: signingStorePassword
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
     }
 
     buildTypes {
@@ -23,8 +64,13 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Подпись отладочным ключом нужна только для проверки release-сборки на устройстве.
-            signingConfig = signingConfigs.getByName("debug")
+            // Без ключа релиз падает на отладочную подпись, чтобы сборка не ломалась.
+            signingConfig = if (signingConfigs.findByName("release") != null) {
+                signingConfigs.getByName("release")
+            } else {
+                logger.warn("Ключ подписи не найден: release подписывается отладочным ключом.")
+                signingConfigs.getByName("debug")
+            }
         }
     }
 

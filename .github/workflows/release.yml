@@ -1,0 +1,180 @@
+name: Release
+
+# Сборка EXE, MSI и APK на каждый тег v*. Релиз публикуется автоматически.
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+env:
+  DOTNET_NOLOGO: '1'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+
+jobs:
+  windows:
+    name: Windows EXE и MSI
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      code: ${{ steps.version.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Версия из тега
+        id: version
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $version = ($tag -replace '^v', '') -replace '-.*$', ''
+          $parts = $version.Split('.')
+          $code = [int]$parts[0] * 10000 + [int]$parts[1] * 100 + [int]$parts[2]
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "code=$code" >> $env:GITHUB_OUTPUT
+
+      - name: Тесты
+        run: dotnet test windows\tests\HardwareDisplay.Tests -c Release --nologo
+
+      - name: EXE и MSI
+        shell: pwsh
+        run: .\scripts\build-installer.ps1 -Version ${{ steps.version.outputs.version }}
+
+      - name: Подпись Authenticode
+        shell: pwsh
+        env:
+          WINDOWS_PFX_BASE64: ${{ secrets.WINDOWS_PFX_BASE64 }}
+          WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
+        run: |
+          .\scripts\sign-windows.ps1 -Path "artifacts\preview\HardwareDisplay-win-x64.exe","artifacts\preview\HardwareDisplay-${{ steps.version.outputs.version }}-x64.msi"
+
+      - name: Контрольные суммы Windows
+        shell: pwsh
+        run: |
+          $files = @(
+            'artifacts\preview\HardwareDisplay-win-x64.exe',
+            "artifacts\preview\HardwareDisplay-${{ steps.version.outputs.version }}-x64.msi"
+          )
+          $lines = foreach ($file in $files) {
+            (Get-FileHash $file -Algorithm SHA256).Hash.ToLower() + '  ' + (Split-Path $file -Leaf)
+          }
+          $lines | Set-Content artifacts\preview\SHA256-windows.txt -Encoding ascii
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          if-no-files-found: error
+          path: |
+            artifacts/preview/HardwareDisplay-win-x64.exe
+            artifacts/preview/HardwareDisplay-*-x64.msi
+            artifacts/preview/SHA256-windows.txt
+
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Пакеты Android SDK
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;37.0.0"
+
+      - name: Версия из тега
+        id: version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          version="${tag%%-*}"
+          IFS=. read -r major minor patch <<< "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "code=$((major * 10000 + minor * 100 + patch))" >> "$GITHUB_OUTPUT"
+
+      - name: Ключ подписи
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "::warning::Секрет ANDROID_KEYSTORE_BASE64 пуст: APK будут подписаны отладочным ключом."
+            exit 0
+          fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+
+      - name: Тесты и release-сборка
+        env:
+          HD_KEYSTORE: ${{ runner.temp }}/release.jks
+          HD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          HD_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          HD_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x android/gradlew
+          ./android/gradlew -p android :app:testDebugUnitTest :app:assembleRelease \
+            -PhdVersionName=${{ steps.version.outputs.version }} \
+            -PhdVersionCode=${{ steps.version.outputs.code }} \
+            --console=plain
+
+      - name: Проверка подписи APK
+        run: |
+          apksigner="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          for apk in android/app/build/outputs/apk/release/*.apk; do
+            echo "== $apk"
+            "$apksigner" verify --print-certs "$apk" | head -6
+          done
+
+      - name: Разложить файлы
+        run: |
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/app-arm64-v8a-release.apk dist/HardwareDisplay-android-arm64-v8a.apk
+          cp android/app/build/outputs/apk/release/app-armeabi-v7a-release.apk dist/HardwareDisplay-android-armeabi-v7a.apk
+          cp android/app/build/outputs/apk/release/app-x86_64-release.apk dist/HardwareDisplay-android-x86_64.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          if-no-files-found: error
+          path: dist/*.apk
+
+  publish:
+    name: Публикация релиза
+    needs: [windows, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Дополнительные файлы
+        run: |
+          cp packaging/THIRD-PARTY-NOTICES.zip dist/
+          cp packaging/sbom/android.cdx.json dist/HardwareDisplay-android.cdx.json
+          cp packaging/sbom/windows.cdx.json dist/HardwareDisplay-windows.cdx.json
+
+      - name: Контрольные суммы
+        run: |
+          cd dist
+          rm -f SHA256-windows.txt
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Создать релиз
+        uses: softprops/action-gh-release@v2
+        with:
+          name: HardwareDisplay ${{ needs.windows.outputs.version }}
+          body_path: packaging/release-notes.md
+          prerelease: ${{ contains(github.ref_name, 'preview') || contains(github.ref_name, 'rc') }}
+          fail_on_unmatched_files: true
+          files: dist/*

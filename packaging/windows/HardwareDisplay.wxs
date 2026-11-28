@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!--
+    Per-user установщик: ставит хост в %LOCALAPPDATA%\Programs\HardwareDisplay,
+    создаёт ярлык в меню «Пуск» и запись в «Приложения и возможности».
+    Прав администратора не требует, автозапуск остаётся решением самого приложения.
+  -->
+  <Package Name="HardwareDisplay"
+           Manufacturer="OlehHavrilko"
+           Version="$(var.Version)"
+           UpgradeCode="A435BA42-8E17-4A08-ACCB-E7C4D1714C64"
+           Scope="perUser"
+           Compressed="yes"
+           InstallerVersion="500">
+
+    <MajorUpgrade DowngradeErrorMessage="Установлена более новая версия HardwareDisplay. Удалите её перед установкой этой." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="AppIcon" SourceFile="$(var.Root)\windows\HardwareDisplay.Host\Assets\tray.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="HardwareDisplay" />
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="AppMenuFolder" Name="HardwareDisplay" />
+    </StandardDirectory>
+
+    <Component Id="MainExecutable" Directory="INSTALLFOLDER" Guid="B0CF2653-76FE-4CEE-83EA-9FAC95ACF1CB">
+      <File Id="HostExe"
+            Source="$(var.Root)\artifacts\preview\installer-stage\HardwareDisplay.Host.exe"
+            KeyPath="yes" />
+    </Component>
+
+    <Component Id="StartMenuShortcut" Directory="AppMenuFolder" Guid="F5B78DE6-4F56-4FDF-84F2-A3E0F3FDC99D">
+      <Shortcut Id="Shortcut"
+                Name="HardwareDisplay"
+                Description="Датчики ПК на экране телефона"
+                Target="[INSTALLFOLDER]HardwareDisplay.Host.exe"
+                WorkingDirectory="INSTALLFOLDER"
+                Icon="AppIcon" />
+      <RemoveFolder Id="RemoveAppMenuFolder" On="uninstall" />
+      <RegistryValue Root="HKCU"
+                     Key="Software\OlehHavrilko\HardwareDisplay"
+                     Name="StartMenuShortcut"
+                     Type="integer"
+                     Value="1"
+                     KeyPath="yes" />
+    </Component>
+
+    <Feature Id="Main" Title="HardwareDisplay" Level="1">
+      <ComponentRef Id="MainExecutable" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+  </Package>
+</Wix>

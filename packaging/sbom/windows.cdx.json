@@ -1,0 +1,213 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "name": "HardwareDisplay windows",
+      "version": "0.2.0"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "name": "Microsoft.NETCore.App.Runtime.win-x64",
+      "version": "10.0.15",
+      "bom-ref": "pkg:nuget/Microsoft.NETCore.App.Runtime.win-x64@10.0.15",
+      "purl": "pkg:nuget/Microsoft.NETCore.App.Runtime.win-x64@10.0.15",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/dotnet/dotnet/tree/8e0f8ed2312954727f8919d7d1c2f78b483b4ee7"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.WindowsDesktop.App.Runtime.win-x64",
+      "version": "10.0.15",
+      "bom-ref": "pkg:nuget/Microsoft.WindowsDesktop.App.Runtime.win-x64@10.0.15",
+      "purl": "pkg:nuget/Microsoft.WindowsDesktop.App.Runtime.win-x64@10.0.15",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/dotnet/dotnet/tree/8e0f8ed2312954727f8919d7d1c2f78b483b4ee7"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.AspNetCore.App.Runtime.win-x64",
+      "version": "10.0.15",
+      "bom-ref": "pkg:nuget/Microsoft.AspNetCore.App.Runtime.win-x64@10.0.15",
+      "purl": "pkg:nuget/Microsoft.AspNetCore.App.Runtime.win-x64@10.0.15",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/dotnet/dotnet/tree/8e0f8ed2312954727f8919d7d1c2f78b483b4ee7"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "BlackSharp.Core",
+      "version": "1.0.7",
+      "bom-ref": "pkg:nuget/BlackSharp.Core@1.0.7",
+      "purl": "pkg:nuget/BlackSharp.Core@1.0.7",
+      "licenses": [
+        {
+          "expression": "MPL-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/Blacktempel/BlackSharp/tree/c70b735c6cec123ee8a046ac4a0bc6c606f52cf0"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "DiskInfoToolkit",
+      "version": "1.1.2",
+      "bom-ref": "pkg:nuget/DiskInfoToolkit@1.1.2",
+      "purl": "pkg:nuget/DiskInfoToolkit@1.1.2",
+      "licenses": [
+        {
+          "expression": "MPL-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/Blacktempel/DiskInfoToolkit/tree/25319eae5781e75bcf141e844ceab2afe94d40ea"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "HidSharp",
+      "version": "2.6.4",
+      "bom-ref": "pkg:nuget/HidSharp@2.6.4",
+      "purl": "pkg:nuget/HidSharp@2.6.4"
+    },
+    {
+      "type": "library",
+      "name": "LibreHardwareMonitorLib",
+      "version": "0.9.6",
+      "bom-ref": "pkg:nuget/LibreHardwareMonitorLib@0.9.6",
+      "purl": "pkg:nuget/LibreHardwareMonitorLib@0.9.6",
+      "licenses": [
+        {
+          "expression": "MPL-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/tree/3d331e3370efb858411f19511373eff65a218701"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "Mono.Posix.NETStandard",
+      "version": "1.0.0",
+      "bom-ref": "pkg:nuget/Mono.Posix.NETStandard@1.0.0",
+      "purl": "pkg:nuget/Mono.Posix.NETStandard@1.0.0"
+    },
+    {
+      "type": "library",
+      "name": "QRCoder",
+      "version": "1.6.0",
+      "bom-ref": "pkg:nuget/QRCoder@1.6.0",
+      "purl": "pkg:nuget/QRCoder@1.6.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/codebude/QRCoder/tree/bd980577640c47f8bb881cf24c8443415a579d36"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "RAMSPDToolkit-NDD",
+      "version": "1.4.2",
+      "bom-ref": "pkg:nuget/RAMSPDToolkit-NDD@1.4.2",
+      "purl": "pkg:nuget/RAMSPDToolkit-NDD@1.4.2",
+      "licenses": [
+        {
+          "expression": "MPL-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/Blacktempel/RAMSPDToolkit/tree/3b47b960e0830fef344624ad5e389675d5f0a1ce"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "System.IO.Ports",
+      "version": "10.0.3",
+      "bom-ref": "pkg:nuget/System.IO.Ports@10.0.3",
+      "purl": "pkg:nuget/System.IO.Ports@10.0.3",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/dotnet/dotnet/tree/c2435c3e0f46de784341ac3ed62863ce77e117b4"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "System.Management",
+      "version": "10.0.2",
+      "bom-ref": "pkg:nuget/System.Management@10.0.2",
+      "purl": "pkg:nuget/System.Management@10.0.2",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/dotnet/dotnet/tree/44525024595742ebe09023abe709df51de65009b"
+        }
+      ]
+    }
+  ],
+  "compositions": [
+    {
+      "aggregate": "incomplete"
+    }
+  ]
+}
