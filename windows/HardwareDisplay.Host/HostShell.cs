@@ -38,6 +38,19 @@ public sealed class HostShell
         await Runtime.StartAsync().ConfigureAwait(true);
         UpdateDemand();
         _tray.RefreshState();
+
+        // Через полминуты после старта LHM и JIT уже отработали: если окна нет,
+        // возвращаем системе страницы, которые больше не нужны.
+        var settle = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        settle.Tick += (_, _) =>
+        {
+            settle.Stop();
+            if (!HasWindow)
+            {
+                TrimWorkingSet();
+            }
+        };
+        settle.Start();
     }
 
     public void ShowSettings()
@@ -105,8 +118,18 @@ public sealed class HostShell
     }
 
     /// <summary>Сбор нужен, только когда данные кто-то потребляет.</summary>
-    private void UpdateDemand() =>
-        Runtime.Collector.SetDemand(Runtime.Server.IsRunning && (HasWindow || Runtime.Server.ActiveSessions > 0));
+    private void UpdateDemand()
+    {
+        var demand = Runtime.Server.IsRunning && (HasWindow || Runtime.Server.ActiveSessions > 0);
+        var wasDemand = Runtime.Collector.Demand;
+        Runtime.Collector.SetDemand(demand);
+
+        // Телефон ушёл в фон: опрос остановлен, рабочий набор можно вернуть системе.
+        if (wasDemand && !demand && !HasWindow)
+        {
+            TrimWorkingSet();
+        }
+    }
 
     /// <summary>
     /// После закрытия окна WPF-разметка остаётся в куче процесса. Хосту в трее полтораста
