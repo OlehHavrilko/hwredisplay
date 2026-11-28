@@ -80,17 +80,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
-      - uses: android-actions/setup-android@v3
-
       - name: Пакеты Android SDK
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;37.0.0"
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses > /dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK" "platform-tools" "platforms;android-37.0" "build-tools;37.0.0"
 
       - name: Версия из тега
         id: version
@@ -126,7 +126,7 @@ jobs:
 
       - name: Проверка подписи APK
         run: |
-          apksigner="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          apksigner="${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools/37.0.0/apksigner"
           for apk in android/app/build/outputs/apk/release/*.apk; do
             echo "== $apk"
             "$apksigner" verify --print-certs "$apk" | head -6
