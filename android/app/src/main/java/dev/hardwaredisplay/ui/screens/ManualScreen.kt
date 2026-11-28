@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -18,6 +19,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.hardwaredisplay.protocol.ManualEntryFields
@@ -26,6 +29,13 @@ import dev.hardwaredisplay.ui.PairUiState
 import dev.hardwaredisplay.ui.components.OutlinedAction
 import dev.hardwaredisplay.ui.theme.Dimens
 import dev.hardwaredisplay.ui.theme.Palette
+
+// Технические поля: без автозамены и автопробелов, иначе IME ломает адрес и отпечаток.
+private val TechnicalKeyboard = KeyboardOptions(
+    keyboardType = KeyboardType.Uri,
+    capitalization = KeyboardCapitalization.None,
+    autoCorrectEnabled = false,
+)
 
 @Composable
 fun ManualScreen(viewModel: AppViewModel, modifier: Modifier = Modifier) {
@@ -63,6 +73,11 @@ fun ManualScreen(viewModel: AppViewModel, modifier: Modifier = Modifier) {
             label = { Text("Данные приглашения (JSON)") },
             modifier = Modifier.fillMaxWidth(),
             minLines = 3,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Ascii,
+                capitalization = KeyboardCapitalization.None,
+                autoCorrectEnabled = false,
+            ),
         )
         OutlinedAction("Подключить по данным", { viewModel.manualJson(raw) }, accent = true)
 
@@ -77,6 +92,7 @@ fun ManualScreen(viewModel: AppViewModel, modifier: Modifier = Modifier) {
             label = { Text("Имя ПК (pc-…hardwaredisplay.test)") },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
+            keyboardOptions = TechnicalKeyboard,
         )
         OutlinedTextField(
             value = address,
@@ -84,6 +100,7 @@ fun ManualScreen(viewModel: AppViewModel, modifier: Modifier = Modifier) {
             label = { Text("Адрес") },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
+            keyboardOptions = TechnicalKeyboard,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(Dimens.Gap)) {
             OutlinedTextField(
@@ -92,6 +109,7 @@ fun ManualScreen(viewModel: AppViewModel, modifier: Modifier = Modifier) {
                 label = { Text("Порт") },
                 modifier = Modifier.weight(1f),
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             )
             OutlinedTextField(
                 value = code,
@@ -99,6 +117,7 @@ fun ManualScreen(viewModel: AppViewModel, modifier: Modifier = Modifier) {
                 label = { Text("Код приглашения") },
                 modifier = Modifier.weight(2f),
                 singleLine = true,
+                keyboardOptions = TechnicalKeyboard,
             )
         }
         OutlinedTextField(
@@ -107,6 +126,7 @@ fun ManualScreen(viewModel: AppViewModel, modifier: Modifier = Modifier) {
             label = { Text("Отпечаток сертификата") },
             modifier = Modifier.fillMaxWidth(),
             minLines = 2,
+            keyboardOptions = TechnicalKeyboard,
         )
         OutlinedAction(
             text = "Подключить",

@@ -1,5 +1,7 @@
 # HardwareDisplay
 
+[![Release](https://github.com/OlehHavrilko/hwredisplay/actions/workflows/release.yml/badge.svg)](https://github.com/OlehHavrilko/hwredisplay/actions/workflows/release.yml)
+
 **Телефон как второй экран датчиков Windows-ПК.** Поставьте его рядом с монитором, чтобы видеть загрузку процессора и видеокарты, память, температуры и активность дисков во время игры или рендера. Панель на телефоне собирается под себя: размер и вид каждой карточки, акцент, тема, подписи и единицы.
 
 ## Скачать
