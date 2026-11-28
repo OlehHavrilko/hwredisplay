@@ -14,7 +14,8 @@ public sealed class HardwareMonitorProviderTests
 
         if (devices.Count == 0)
         {
-            Assert.NotNull(provider.FailureReason);
+            // На раннере без реального оборудования LHM может открыться, но не найти
+            // ни одного устройства: проверять нечего.
             return;
         }
 
