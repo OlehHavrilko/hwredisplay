@@ -6,14 +6,14 @@
 
 ## Скачать
 
-Версия 0.2.0. Предварительный выпуск: [страница релиза и контрольные суммы](https://github.com/OlehHavrilko/hwredisplay/releases/tag/v0.2.0-preview.2).
+Версия 0.2.0. Предварительный выпуск: [страница релиза и контрольные суммы](https://github.com/OlehHavrilko/hwredisplay/releases/tag/v0.2.0-preview.3).
 
 | Платформа | Файл | Для кого |
 | --- | --- | --- |
-| Windows 11 x64 | [MSI · 79 МиБ](https://github.com/OlehHavrilko/hwredisplay/releases/download/v0.2.0-preview.2/HardwareDisplay-0.2.0-x64.msi) | Установщик для текущего пользователя: ярлык в «Пуск», удаление через «Приложения и возможности» |
-| Windows 11 x64 | [EXE · 86 МиБ](https://github.com/OlehHavrilko/hwredisplay/releases/download/v0.2.0-preview.2/HardwareDisplay-win-x64.exe) | Портативный хост со встроенным .NET |
-| Android 8.0+ · ARM64 | [APK · 8 МиБ](https://github.com/OlehHavrilko/hwredisplay/releases/download/v0.2.0-preview.2/HardwareDisplay-android-arm64-v8a.apk) | Большинство телефонов, включая Poco X5 Pro 5G |
-| Android 8.0+ · ARMv7 / x86_64 | [Все сборки](https://github.com/OlehHavrilko/hwredisplay/releases/tag/v0.2.0-preview.2) | 32-битные ARM-устройства и эмулятор |
+| Windows 11 x64 | [MSI · 79 МиБ](https://github.com/OlehHavrilko/hwredisplay/releases/download/v0.2.0-preview.3/HardwareDisplay-0.2.0-x64.msi) | Установщик для текущего пользователя: ярлык в «Пуск», удаление через «Приложения и возможности» |
+| Windows 11 x64 | [EXE · 86 МиБ](https://github.com/OlehHavrilko/hwredisplay/releases/download/v0.2.0-preview.3/HardwareDisplay-win-x64.exe) | Портативный хост со встроенным .NET |
+| Android 8.0+ · ARM64 | [APK · 8 МиБ](https://github.com/OlehHavrilko/hwredisplay/releases/download/v0.2.0-preview.3/HardwareDisplay-android-arm64-v8a.apk) | Большинство телефонов, включая Poco X5 Pro 5G |
+| Android 8.0+ · ARMv7 / x86_64 | [Все сборки](https://github.com/OlehHavrilko/hwredisplay/releases/tag/v0.2.0-preview.3) | 32-битные ARM-устройства и эмулятор |
 
 APK подписаны релизным ключом HardwareDisplay. Предыдущая предварительная сборка подписана отладочным ключом, поэтому перед установкой этой версии удалите старое приложение; пресеты можно заранее выгрузить в JSON. Windows-файлы подписываются Authenticode, когда в секретах репозитория задан сертификат; без него EXE и MSI выходят без подписи. Суммы SHA-256 — в `SHA256SUMS.txt` рядом со сборками.
 
