@@ -2,15 +2,15 @@
 
 **Телефон как второй экран датчиков Windows-ПК.** Поставьте его рядом с монитором, чтобы видеть загрузку процессора и видеокарты, память, температуры и активность дисков во время игры или рендера. Панель на телефоне собирается под себя: размер и вид каждой карточки, акцент, тема, подписи и единицы.
 
-## Сборки
+## Скачать
 
-Версия 0.2.0. Файлы собираются локально и лежат в `artifacts/preview`:
+Версия 0.2.0. Предварительный выпуск: [страница релиза и контрольные суммы](https://github.com/OlehHavrilko/hwredisplay/releases/tag/v0.2.0-preview.1).
 
 | Платформа | Файл | Для кого |
 | --- | --- | --- |
-| Windows 11 x64 | `HardwareDisplay-win-x64.exe` | Портативный хост со встроенным .NET, цифровой подписи пока нет |
-| Android 8.0+ · ARM64 | `HardwareDisplay-android-arm64-v8a.apk` | Большинство телефонов, включая Poco X5 Pro 5G |
-| Android 8.0+ · ARMv7 / x86_64 | остальные APK в той же папке | 32-битные ARM-устройства и эмулятор |
+| Windows 11 x64 | [EXE · 86 МиБ](https://github.com/OlehHavrilko/hwredisplay/releases/download/v0.2.0-preview.1/HardwareDisplay-win-x64.exe) | Портативный хост со встроенным .NET, цифровой подписи пока нет |
+| Android 8.0+ · ARM64 | [APK · 8 МиБ](https://github.com/OlehHavrilko/hwredisplay/releases/download/v0.2.0-preview.1/HardwareDisplay-android-arm64-v8a.apk) | Большинство телефонов, включая Poco X5 Pro 5G |
+| Android 8.0+ · ARMv7 / x86_64 | [Все сборки](https://github.com/OlehHavrilko/hwredisplay/releases/tag/v0.2.0-preview.1) | 32-битные ARM-устройства и эмулятор |
 
 APK подписаны отладочным ключом. Сквозной сценарий проверен на реальном ПК и физическом телефоне. Суммы SHA-256 — в `SHA256SUMS.txt` рядом со сборками.
 
