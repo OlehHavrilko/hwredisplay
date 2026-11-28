@@ -5,11 +5,18 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.hardwaredisplay.HardwareDisplayApp
 import dev.hardwaredisplay.data.CardEntity
-import dev.hardwaredisplay.data.CardRole
-import dev.hardwaredisplay.data.CardView
+import dev.hardwaredisplay.data.DEFAULT_ACCENT
+import dev.hardwaredisplay.data.GRID_COLUMNS
 import dev.hardwaredisplay.data.HistoryPointEntity
 import dev.hardwaredisplay.data.HostEntity
 import dev.hardwaredisplay.data.PresetEntity
+import dev.hardwaredisplay.data.PresetImport
+import dev.hardwaredisplay.data.ThemeKind
+import dev.hardwaredisplay.data.WidgetKind
+import dev.hardwaredisplay.data.decodePreset
+import dev.hardwaredisplay.data.encodePreset
+import dev.hardwaredisplay.data.themeKind
+import dev.hardwaredisplay.data.widgetKind
 import dev.hardwaredisplay.protocol.Invite
 import dev.hardwaredisplay.protocol.InviteParse
 import dev.hardwaredisplay.protocol.SensorDto
@@ -47,23 +54,27 @@ sealed interface PairUiState {
 
 data class CardDraft(
     val cardId: String,
-    val role: CardRole,
-    val view: CardView,
     val sensorId: String,
     val deviceKind: String,
     val metricKey: String,
-    val hostId: String,
+    val widget: WidgetKind = WidgetKind.NUMBER,
+    val span: Int = 2,
+    val tall: Boolean = false,
+    val accent: String? = null,
+    val label: String? = null,
+    val decimals: Int? = null,
+    val unit: String? = null,
 )
 
 data class PresetDraft(
     val presetId: String?,
     val name: String,
-    val cards: List<CardDraft>,
-) {
-    val primary: CardDraft? get() = cards.firstOrNull { it.role == CardRole.PRIMARY }
-    val secondary: List<CardDraft> get() = cards.filter { it.role == CardRole.SECONDARY }
-    val compare: List<CardDraft> get() = cards.filter { it.role == CardRole.COMPARE }
-}
+    val theme: ThemeKind = ThemeKind.DARK,
+    val accent: String = DEFAULT_ACCENT,
+    val fontScale: Float = 1f,
+    val roomy: Boolean = false,
+    val cards: List<CardDraft> = emptyList(),
+)
 
 data class CompareRow(
     val sensorId: String,
@@ -99,8 +110,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _draft = MutableStateFlow<PresetDraft?>(null)
     val draft: StateFlow<PresetDraft?> = _draft.asStateFlow()
 
+    private val _editorFocus = MutableStateFlow<String?>(null)
+    val editorFocus: StateFlow<String?> = _editorFocus.asStateFlow()
+
     private val _compareWindowMs = MutableStateFlow(15 * 60_000L)
     val compareWindowMs: StateFlow<Long> = _compareWindowMs.asStateFlow()
+
+    private val _compareSensors = MutableStateFlow<List<String>>(emptyList())
+    val compareSensors: StateFlow<List<String>> = _compareSensors.asStateFlow()
 
     val hosts: StateFlow<List<HostEntity>> = repository.hosts
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -129,6 +146,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         .filterNotNull()
         .flatMapLatest { presetId -> database.presets().observeCards(presetId) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val activePreset: StateFlow<PresetEntity?> = _activePresetId
+        .filterNotNull()
+        .flatMapLatest { presetId -> database.presets().observePreset(presetId) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     init {
         viewModelScope.launch {
@@ -177,14 +199,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun back(): Boolean {
         val current = _stack.value
         if (current.size <= 1) {
-            if (current.lastOrNull() == Screen.Panel && activeHostId.value != null) {
-                return false
-            }
             return false
         }
         setStack(current.dropLast(1))
         return true
     }
+
+    fun goToPanel() = setStack(listOf(Screen.Panel))
 
     private fun setStack(value: List<Screen>) {
         _stack.value = if (value.isEmpty()) listOf(Screen.Connect) else value
@@ -202,8 +223,22 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _notice.value = null
     }
 
+    fun showNotice(text: String) {
+        _notice.value = text
+    }
+
     fun setCompareWindow(millis: Long) {
         _compareWindowMs.value = millis
+    }
+
+    /** Сравнение больше не привязано к пресету: любые три датчика на выбор. */
+    fun toggleCompareSensor(sensorId: String) {
+        val current = _compareSensors.value
+        _compareSensors.value = when {
+            current.contains(sensorId) -> current - sensorId
+            current.size >= 3 -> current.drop(1) + sensorId
+            else -> current + sensorId
+        }
     }
 
     fun inviteCommand(invite: Invite) {
@@ -282,19 +317,46 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun startEdit(preset: PresetEntity?) {
-        val hostId = activeHostId.value ?: return
+    // —— Редактор пресета ————————————————————————————————————————————————
+
+    fun startEdit(preset: PresetEntity?, focusCardId: String? = null) {
         viewModelScope.launch {
             val cards = if (preset == null) emptyList() else database.presets().cards(preset.presetId)
             _draft.value = PresetDraft(
                 presetId = preset?.presetId,
                 name = preset?.name ?: "Новый пресет",
+                theme = preset?.themeKind ?: ThemeKind.DARK,
+                accent = preset?.accent ?: DEFAULT_ACCENT,
+                fontScale = preset?.fontScale ?: 1f,
+                roomy = preset?.roomy ?: false,
                 cards = cards.map { it.toDraft() },
             )
+            _editorFocus.value = focusCardId
         }
     }
 
+    fun clearEditorFocus() {
+        _editorFocus.value = null
+    }
+
+    fun exportPreset(preset: PresetEntity, onReady: (String, String) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val json = encodePreset(preset, database.presets().cards(preset.presetId))
+            launch(Dispatchers.Main) { onReady(json, preset.name) }
+        }
+    }
+
+    fun startNewPreset() = startEdit(null)
+
     fun draftRename(name: String) = updateDraft { it.copy(name = name) }
+
+    fun draftSetTheme(theme: ThemeKind) = updateDraft { it.copy(theme = theme) }
+
+    fun draftSetAccent(accent: String) = updateDraft { it.copy(accent = accent) }
+
+    fun draftSetFontScale(scale: Float) = updateDraft { it.copy(fontScale = scale.coerceIn(0.8f, 1.35f)) }
+
+    fun draftSetRoomy(roomy: Boolean) = updateDraft { it.copy(roomy = roomy) }
 
     fun draftMove(cardId: String, delta: Int) = updateDraft { current ->
         val index = current.cards.indexOfFirst { it.cardId == cardId }
@@ -307,87 +369,30 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         current.copy(cards = list)
     }
 
-    fun draftCycleView(cardId: String) = updateDraft { current ->
-        current.copy(cards = current.cards.map { card ->
-            if (card.cardId != cardId) card
-            else card.copy(view = if (card.view == CardView.NUMBER) CardView.LINE else CardView.NUMBER)
-        })
-    }
-
-    fun draftReplaceSensor(cardId: String, sensor: SensorDto) = updateDraft { current ->
-        val kind = catalog.value?.devices?.get(sensor.deviceId)?.kind.orEmpty()
-        current.copy(cards = current.cards.map { card ->
-            if (card.cardId != cardId) card
-            else card.copy(sensorId = sensor.sensorId, deviceKind = kind, metricKey = sensor.metricKey)
-        })
-    }
-
-    fun draftSetPrimary(cardId: String) = updateDraft { current ->
-        val target = current.cards.firstOrNull { it.cardId == cardId } ?: return@updateDraft current
-        val previousPrimary = current.cards.firstOrNull { it.role == CardRole.PRIMARY }
-        val reassigned = current.cards.map { card ->
-            when {
-                card.cardId == cardId -> card.copy(role = CardRole.PRIMARY)
-                previousPrimary != null && card.cardId == previousPrimary.cardId ->
-                    card.copy(role = CardRole.SECONDARY)
-                else -> card
-            }
-        }
-        val ordered = listOfNotNull(
-            reassigned.firstOrNull { it.cardId == target.cardId },
-        ) + reassigned.filter { it.cardId != target.cardId }
-        current.copy(cards = ordered)
-    }
-
-    fun draftAddSensor(sensor: SensorDto) = updateDraft { current ->
-        if (current.cards.any { it.sensorId == sensor.sensorId && it.role != CardRole.COMPARE }) {
+    fun draftAddSensor(sensor: SensorDto, widget: WidgetKind = WidgetKind.NUMBER) = updateDraft { current ->
+        if (current.cards.any { it.sensorId == sensor.sensorId }) {
             return@updateDraft current
         }
         val kind = catalog.value?.devices?.get(sensor.deviceId)?.kind.orEmpty()
-        val hostId = activeHostId.value.orEmpty()
-        val card = CardDraft(
-            cardId = UUID.randomUUID().toString(),
-            role = if (current.primary == null) CardRole.PRIMARY else CardRole.SECONDARY,
-            view = CardView.NUMBER,
-            sensorId = sensor.sensorId,
-            deviceKind = kind,
-            metricKey = sensor.metricKey,
-            hostId = hostId,
+        current.copy(
+            cards = current.cards + CardDraft(
+                cardId = UUID.randomUUID().toString(),
+                sensorId = sensor.sensorId,
+                deviceKind = kind,
+                metricKey = sensor.metricKey,
+                widget = widget,
+                span = if (current.cards.isEmpty()) GRID_COLUMNS else 2,
+                tall = current.cards.isEmpty(),
+            )
         )
-        current.copy(cards = current.cards + card)
+    }
+
+    fun draftUpdateCard(cardId: String, transform: (CardDraft) -> CardDraft) = updateDraft { current ->
+        current.copy(cards = current.cards.map { if (it.cardId == cardId) transform(it) else it })
     }
 
     fun draftRemove(cardId: String) = updateDraft { current ->
-        val filtered = current.cards.filter { it.cardId != cardId }
-        val promoted = if (filtered.none { it.role == CardRole.PRIMARY }) {
-            val first = filtered.firstOrNull { it.role == CardRole.SECONDARY } ?: filtered.firstOrNull()
-            if (first == null) filtered
-            else filtered.map { if (it.cardId == first.cardId) it.copy(role = CardRole.PRIMARY) else it }
-        } else {
-            filtered
-        }
-        current.copy(cards = promoted)
-    }
-
-    fun draftToggleCompare(cardId: String) = updateDraft { current ->
-        val card = current.cards.firstOrNull { it.cardId == cardId } ?: return@updateDraft current
-        when (card.role) {
-            CardRole.COMPARE -> current.copy(
-                cards = current.cards.map {
-                    if (it.cardId == cardId) it.copy(role = CardRole.SECONDARY) else it
-                }
-            )
-
-            else -> {
-                val compareCount = current.cards.count { it.role == CardRole.COMPARE }
-                if (compareCount >= MAX_COMPARE) current
-                else current.copy(
-                    cards = current.cards.map {
-                        if (it.cardId == cardId) it.copy(role = CardRole.COMPARE) else it
-                    }
-                )
-            }
-        }
+        current.copy(cards = current.cards.filterNot { it.cardId == cardId })
     }
 
     fun discardDraft() {
@@ -399,32 +404,62 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val hostId = activeHostId.value ?: return
         viewModelScope.launch(Dispatchers.IO) {
             val presetId = current.presetId
+            val targetId: String
             when {
                 presetId == null || copy -> {
-                    val newId = UUID.randomUUID().toString()
+                    targetId = UUID.randomUUID().toString()
                     val position = database.presets().presets(hostId).size
                     database.presets().insertPreset(
                         PresetEntity(
-                            presetId = newId,
+                            presetId = targetId,
                             hostId = hostId,
                             name = if (copy) current.name + " (копия)" else current.name,
                             position = position,
+                            theme = current.theme.name,
+                            accent = current.accent,
+                            fontScale = current.fontScale,
+                            roomy = current.roomy,
                         )
                     )
-                    database.presets().insertCards(current.cards.mapIndexed { index, card -> card.toEntity(newId, index) })
-                    _activePresetId.value = newId
-                    settings.setActivePreset(hostId, newId)
+                    database.presets().insertCards(current.cards.mapIndexed { index, card -> card.toEntity(targetId, index, hostId) })
                 }
 
                 else -> {
+                    targetId = presetId
                     database.presets().rename(presetId, current.name)
-                    database.presets().replaceCards(presetId, current.cards.mapIndexed { index, card -> card.toEntity(presetId, index) })
-                    _activePresetId.value = presetId
+                    database.presets().updateStyle(presetId, current.theme.name, current.accent, current.fontScale, current.roomy)
+                    database.presets().replaceCards(presetId, current.cards.mapIndexed { index, card -> card.toEntity(presetId, index, hostId) })
                 }
             }
+
             repository.refreshTrackedSensors()
+            _activePresetId.value = targetId
+            settings.setActivePreset(hostId, targetId)
             _draft.value = null
             _stack.value = listOf(Screen.Panel)
+            _notice.value = "Пресет сохранён"
+        }
+    }
+
+    fun duplicatePreset(preset: PresetEntity) {
+        val hostId = activeHostId.value ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            val cards = database.presets().cards(preset.presetId)
+            val newId = UUID.randomUUID().toString()
+            database.presets().insertPreset(
+                preset.copy(
+                    presetId = newId,
+                    name = preset.name + " (копия)",
+                    position = database.presets().presets(hostId).size,
+                )
+            )
+            database.presets().insertCards(
+                cards.mapIndexed { index, card -> card.copy(cardId = UUID.randomUUID().toString(), presetId = newId, position = index) }
+            )
+            repository.refreshTrackedSensors()
+            _activePresetId.value = newId
+            settings.setActivePreset(hostId, newId)
+            _notice.value = "Пресет скопирован"
         }
     }
 
@@ -439,6 +474,72 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             if (next != null) {
                 settings.setActivePreset(hostId, next.presetId)
             }
+            if (_stack.value.lastOrNull() == Screen.Editor) {
+                _draft.value = null
+                setStack(listOf(Screen.Panel))
+            }
+        }
+    }
+
+    suspend fun presetJson(presetId: String): String? {
+        val preset = database.presets().preset(presetId) ?: return null
+        val cards = database.presets().cards(presetId)
+        return encodePreset(preset, cards)
+    }
+
+    fun importPreset(json: String) {
+        val hostId = activeHostId.value
+        when (val parsed = decodePreset(json, catalog.value)) {
+            is PresetImport.Failed -> _notice.value = importReason(parsed.reason)
+            is PresetImport.Ok -> {
+                if (hostId == null) {
+                    _notice.value = "Сначала подключите ПК"
+                    return
+                }
+                viewModelScope.launch(Dispatchers.IO) {
+                    val newId = UUID.randomUUID().toString()
+                    database.presets().insertPreset(
+                        PresetEntity(
+                            presetId = newId,
+                            hostId = hostId,
+                            name = parsed.preset.name,
+                            position = database.presets().presets(hostId).size,
+                            theme = ThemeKind.parse(parsed.preset.theme).name,
+                            accent = parsed.preset.accent,
+                            fontScale = parsed.preset.fontScale.coerceIn(0.8f, 1.35f),
+                            roomy = parsed.preset.roomy,
+                        )
+                    )
+                    val cards = parsed.cards.mapIndexed { index, card ->
+                        CardEntity(
+                            cardId = UUID.randomUUID().toString(),
+                            presetId = newId,
+                            position = index,
+                            hostId = hostId,
+                            sensorId = card.sensorId,
+                            deviceKind = card.deviceKind,
+                            metricKey = card.metricKey,
+                            widget = card.widget.name,
+                            span = card.span,
+                            tall = card.tall,
+                            accent = card.accent,
+                            label = card.label,
+                            decimals = card.decimals,
+                            unit = card.unit,
+                        )
+                    }
+                    database.presets().insertCards(cards)
+                    repository.refreshTrackedSensors()
+                    _activePresetId.value = newId
+                    settings.setActivePreset(hostId, newId)
+                    _stack.value = listOf(Screen.Panel)
+                    _notice.value = if (parsed.unresolved > 0) {
+                        "Импортирован пресет «${parsed.preset.name}», ${parsed.unresolved} датчик(а) не найдено"
+                    } else {
+                        "Импортирован пресет «${parsed.preset.name}»"
+                    }
+                }
+            }
         }
     }
 
@@ -452,6 +553,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         return model.sensors.values.sortedWith(compareBy({ it.deviceId }, { it.metricKey }))
     }
 
+    fun sensor(sensorId: String): SensorDto? = catalog.value?.sensors?.get(sensorId)
+
     private fun updateDraft(transform: (PresetDraft) -> PresetDraft) {
         val current = _draft.value ?: return
         _draft.value = transform(current)
@@ -459,24 +562,33 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun CardEntity.toDraft() = CardDraft(
         cardId = cardId,
-        role = runCatching { CardRole.valueOf(role) }.getOrDefault(CardRole.SECONDARY),
-        view = runCatching { CardView.valueOf(view) }.getOrDefault(CardView.NUMBER),
         sensorId = sensorId,
         deviceKind = deviceKind,
         metricKey = metricKey,
-        hostId = hostId,
+        widget = widgetKind,
+        span = span.coerceIn(1, GRID_COLUMNS),
+        tall = tall,
+        accent = accent,
+        label = label,
+        decimals = decimals,
+        unit = unit,
     )
 
-    private fun CardDraft.toEntity(presetId: String, position: Int) = CardEntity(
+    private fun CardDraft.toEntity(presetId: String, position: Int, hostId: String) = CardEntity(
         cardId = if (cardId.isEmpty()) UUID.randomUUID().toString() else cardId,
         presetId = presetId,
         position = position,
-        role = role.name,
-        view = view.name,
-        hostId = hostId.ifEmpty { activeHostId.value.orEmpty() },
+        hostId = hostId,
         sensorId = sensorId,
         deviceKind = deviceKind,
         metricKey = metricKey,
+        widget = widget.name,
+        span = span.coerceIn(1, GRID_COLUMNS),
+        tall = tall,
+        accent = accent,
+        label = label,
+        decimals = decimals,
+        unit = unit,
     )
 
     private fun manualReason(reason: String): String = when (reason) {
@@ -491,9 +603,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         else -> "Проверьте данные приглашения."
     }
 
+    private fun importReason(reason: String): String = when (reason) {
+        "bad_json" -> "Файл не похож на пресет HardwareDisplay."
+        "unsupported_version" -> "Пресет создан более новой версией приложения."
+        "no_cards" -> "В пресете нет карточек."
+        "no_sensors" -> "Ни один датчик из пресета не найден на этом ПК."
+        "empty_name" -> "У пресета нет названия."
+        else -> "Не удалось прочитать пресет."
+    }
+
     private fun clientName(): String = "Android " + android.os.Build.MODEL
 
     companion object {
-        const val MAX_COMPARE = 2
+        const val MAX_COMPARE = 3
     }
 }

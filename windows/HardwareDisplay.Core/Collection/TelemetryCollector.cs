@@ -50,6 +50,7 @@ public sealed class TelemetryCollector : IAsyncDisposable
     private Dictionary<string, ProviderState> _stateBySensor = new(StringComparer.Ordinal);
     private Task? _loop;
     private volatile TelemetryFrame? _latest;
+    private volatile bool _demand;
 
     public TelemetryCollector(IEnumerable<ISensorProvider> providers, TelemetryCollectorOptions? options = null)
     {
@@ -76,8 +77,28 @@ public sealed class TelemetryCollector : IAsyncDisposable
 
     public event Action<TelemetryFrame>? FramePublished;
 
+    /// <summary>
+    /// Есть ли потребитель данных: открытое окно хоста или подключённый телефон.
+    /// Без потребителя провайдеры не опрашиваются вовсе — в трее процесс не тратит
+    /// процессор на чтение датчиков и не держит драйверы в горячем цикле.
+    /// </summary>
+    public bool Demand => _demand;
+
+    public void SetDemand(bool demand)
+    {
+        if (_demand == demand)
+        {
+            return;
+        }
+
+        _demand = demand;
+    }
+
     public void Start()
     {
+        // Стартовое состояние — «данные нужны»: хост сразу выключает сбор, если в трее
+        // нет ни окна, ни подключённого телефона.
+        _demand = true;
         _loop ??= Task.Run(() => RunAsync(_cts.Token));
     }
 
@@ -122,6 +143,18 @@ public sealed class TelemetryCollector : IAsyncDisposable
             catch (OperationCanceledException)
             {
                 return;
+            }
+
+            if (!_demand)
+            {
+                // Пока данных никто не ждёт, цикл просыпается, но не читает датчики.
+                _lastCatalogRefreshMs = null;
+                foreach (var state in _states)
+                {
+                    state.NextDueMs = null;
+                }
+
+                continue;
             }
 
             var monotonicMs = _clock.ElapsedMilliseconds;

@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Threading;
 using HardwareDisplay.Host.Desktop;
@@ -7,20 +9,23 @@ namespace HardwareDisplay.Host;
 
 /// <summary>
 /// Оболочка хоста: живёт без окна. Держит сервер, датчики и значок в трее, а окно
-/// создаёт только по требованию и освобождает при закрытии, чтобы в простое не было
-/// ни WPF-поверхности, ни таймера интерфейса.
+/// создаёт только по требованию и освобождает при закрытии. Сбор датчиков включается
+/// только при открытом окне или подключённом телефоне: в трее в простое процесс
+/// не опрашивает оборудование и не тратит процессор.
 /// </summary>
 public sealed class HostShell
 {
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly TrayIcon _tray;
     private MainWindow? _window;
+    private bool _trayHintShown;
 
     public HostShell()
     {
         Runtime = AppRuntime.Create();
+        Runtime.Server.SessionsChanged += UpdateDemand;
         _tray = new TrayIcon(this);
-        _timer.Tick += (_, _) => _tray.RefreshState();
+        _timer.Tick += OnTick;
         _timer.Start();
     }
 
@@ -31,6 +36,7 @@ public sealed class HostShell
     public async Task InitializeAsync()
     {
         await Runtime.StartAsync().ConfigureAwait(true);
+        UpdateDemand();
         _tray.RefreshState();
     }
 
@@ -42,7 +48,17 @@ public sealed class HostShell
             _window.Closed += (_, _) =>
             {
                 _window = null;
+                UpdateDemand();
                 _tray.RefreshState();
+                TrimWorkingSet();
+
+                if (!_trayHintShown)
+                {
+                    _trayHintShown = true;
+                    _tray.Notify(
+                        "HardwareDisplay работает в трее",
+                        "Сервер и датчики продолжают работать. Окно открывается двойным щелчком по значку.");
+                }
             };
         }
 
@@ -50,6 +66,8 @@ public sealed class HostShell
         _window.WindowState = WindowState.Normal;
         _window.Activate();
         _window.RefreshAll();
+        UpdateDemand();
+        _tray.RefreshState();
     }
 
     public async Task ToggleServerAsync()
@@ -63,6 +81,7 @@ public sealed class HostShell
             await Runtime.StartAsync().ConfigureAwait(true);
         }
 
+        UpdateDemand();
         _tray.RefreshState();
         _window?.RefreshAll();
     }
@@ -78,4 +97,35 @@ public sealed class HostShell
         _window?.Close();
         Application.Current.Shutdown();
     }
+
+    private void OnTick(object? sender, EventArgs e)
+    {
+        _tray.RefreshState();
+        _window?.OnHostTick();
+    }
+
+    /// <summary>Сбор нужен, только когда данные кто-то потребляет.</summary>
+    private void UpdateDemand() =>
+        Runtime.Collector.SetDemand(Runtime.Server.IsRunning && (HasWindow || Runtime.Server.ActiveSessions > 0));
+
+    /// <summary>
+    /// После закрытия окна WPF-разметка остаётся в куче процесса. Хосту в трее полтораста
+    /// мегабайт незачем, поэтому просим Windows выгрузить рабочий набор: при следующем
+    /// открытии окна страницы поднимутся обратно с диска.
+    /// </summary>
+    private static void TrimWorkingSet()
+    {
+        try
+        {
+            using var process = Process.GetCurrentProcess();
+            SetProcessWorkingSetSize(process.Handle, -1, -1);
+        }
+        catch (Exception)
+        {
+            // Урезание памяти — оптимизация, а не условие работы.
+        }
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern bool SetProcessWorkingSetSize(IntPtr process, nint minimum, nint maximum);
 }

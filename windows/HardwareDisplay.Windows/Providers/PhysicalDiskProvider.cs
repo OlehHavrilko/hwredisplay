@@ -110,7 +110,14 @@ public sealed partial class PhysicalDiskProvider : ISensorProvider, IDisposable
                 ? Missing(primed)
                 : ProviderValue.Ok(writeValue.Value);
 
-            values[$"{disk.DeviceId}-busy"] = idleValue is null
+            // Счётчик простоя иногда отдаёт 0 сразу после открытия запроса, и диск
+            // выглядит загруженным на 100 % при нулевом трафике. Полностью простаивающий
+            // накопитель не может быть занят всё время, поэтому такое значение не публикуем.
+            var idleButSilent = idleValue is 0 &&
+                (readValue ?? 0) < 64 * 1024 &&
+                (writeValue ?? 0) < 64 * 1024;
+
+            values[$"{disk.DeviceId}-busy"] = idleValue is null || idleButSilent
                 ? Missing(primed)
                 : ProviderValue.Ok(Math.Clamp(100d - idleValue.Value, 0d, 100d));
         }

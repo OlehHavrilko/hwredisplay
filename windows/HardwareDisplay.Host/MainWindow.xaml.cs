@@ -1,32 +1,46 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Windows;
+using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using HardwareDisplay.Core.Collection;
 using HardwareDisplay.Core.Model;
+using HardwareDisplay.Host.Desktop;
 using HardwareDisplay.Host.Pairing;
 using HardwareDisplay.Host.Runtime;
-using HardwareDisplay.Host.Desktop;
 using QRCoder;
 
 namespace HardwareDisplay.Host;
 
 public partial class MainWindow : Window
 {
+    private static readonly Brush ValueOk = Frozen("#D4F86E");
+    private static readonly Brush ValueWaiting = Frozen("#FFCF79");
+    private static readonly Brush ValueOffline = Frozen("#6B7784");
+    private static readonly Brush DetailOk = Frozen("#9AA6B2");
+    private static readonly Brush DetailWarn = Frozen("#FFCF79");
+
     private readonly AppRuntime _runtime;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly ObservableCollection<SensorRow> _sensors = [];
     private readonly ObservableCollection<ClientRow> _clients = [];
     private readonly Dictionary<string, SensorRow> _rowsBySensor = new(StringComparer.Ordinal);
+    private readonly ListCollectionView _sensorView;
+    private readonly Process _self = Process.GetCurrentProcess();
+
     private Catalog? _displayedCatalog;
     private TelemetryFrame? _displayedFrame;
     private Dictionary<(string, string), string> _byDeviceAndMetric = [];
     private Dictionary<string, string> _deviceLabels = new(StringComparer.Ordinal);
+    private string? _renderedInviteCode;
+    private TimeSpan _lastCpuTime;
+    private DateTime _lastStatsAt = DateTime.UtcNow;
 
     public MainWindow(AppRuntime runtime)
     {
@@ -34,16 +48,35 @@ public partial class MainWindow : Window
 
         _runtime = runtime;
 
-        SensorList.ItemsSource = _sensors;
+        _sensorView = new ListCollectionView(_sensors)
+        {
+            GroupDescriptions = { new PropertyGroupDescription(nameof(SensorRow.Group)) },
+        };
+
+        SensorList.ItemsSource = _sensorView;
         ClientList.ItemsSource = _clients;
 
-        DataPathText.Text = "Данные: " + _runtime.DataDirectory;
+        DataPathText.Text = _runtime.DataDirectory;
         HostNameText.Text = _runtime.HostName;
         FingerprintText.Text = _runtime.Identity.FingerprintSha256;
 
         Loaded += OnLoadedAsync;
         Closed += (_, _) => _timer.Stop();
-        _timer.Tick += OnTick;
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsVisible)
+            {
+                _timer.Start();
+                OnHostTick();
+            }
+            else
+            {
+                _timer.Stop();
+            }
+        };
+
+        _timer.Tick += (_, _) => OnHostTick();
+        _lastCpuTime = _self.TotalProcessorTime;
     }
 
     public AppRuntime Runtime => _runtime;
@@ -59,6 +92,16 @@ public partial class MainWindow : Window
         RefreshAll();
     }
 
+    /// <summary>Обновление окна раз в секунду, пока оно видно. Скрытое окно таймер не держит.</summary>
+    public void OnHostTick()
+    {
+        UpdateServerState();
+        UpdateInvite();
+        UpdateSensors();
+        UpdateClients();
+        UpdateSelfStats();
+    }
+
     /// <summary>Обновление всех блоков окна: вызывается при открытии и после действий в трее.</summary>
     public void RefreshAll()
     {
@@ -66,6 +109,7 @@ public partial class MainWindow : Window
         UpdateInvite();
         UpdateSensors();
         UpdateClients();
+        UpdateSelfStats();
     }
 
     private async Task StartServerAsync()
@@ -86,20 +130,13 @@ public partial class MainWindow : Window
         RenderInvite();
     }
 
-    private void OnTick(object? sender, EventArgs e)
-    {
-        UpdateServerState();
-        UpdateInvite();
-        UpdateSensors();
-        UpdateClients();
-    }
-
     private void UpdateServerState()
     {
         var running = _runtime.Server.IsRunning;
 
-        ServerDot.Fill = (Brush)FindResource(running ? "Accent" : "Warn");
+        ServerDot.Fill = (Brush)FindResource(running ? "Ok" : "Warn");
         ServerStateText.Text = running ? "Сервер работает" : "Сервер остановлен";
+        ToggleServerButton.Content = running ? "Остановить сервер" : "Запустить сервер";
 
         AddressText.Text = running && _runtime.Address is { } address
             ? $"{address}:{_runtime.Port}"
@@ -110,31 +147,49 @@ public partial class MainWindow : Window
             ? "нет подключений"
             : sessions == 1 ? "1 телефон в эфире" : $"{sessions} телефона в эфире";
 
-        CollectorStateText.Text = _runtime.Collector.Latest is { } frame
-            ? $"замеров: {frame.Snapshot.Seq}, обновление {_runtime.Collector.SamplePeriodMs} мс"
-            : "ждём первый замер";
+        CollectorStateText.Text = !running
+            ? "сервер остановлен"
+            : !_runtime.Collector.Demand
+                ? "сбор приостановлен: нет потребителей"
+                : _runtime.Collector.Latest is { } frame
+                    ? $"замеров: {frame.Snapshot.Seq}, обновление {_runtime.Collector.SamplePeriodMs} мс"
+                    : "ждём первый замер";
+
+        FirewallButton.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void UpdateInvite()
     {
-        var invite = _runtime.Pairing.CurrentInvite;
-
         if (!_runtime.Server.IsRunning)
         {
-            InviteTimerText.Text = string.Empty;
+            if (InviteText.Text != "—")
+            {
+                QrImage.Source = null;
+                InviteText.Text = "—";
+                InviteTimerText.Text = string.Empty;
+                _renderedInviteCode = null;
+            }
+
             return;
         }
 
+        var invite = _runtime.Pairing.CurrentInvite;
         if (invite is null || invite.IsExpired)
         {
             RenderInvite();
             return;
         }
 
-        var remaining = invite.Remaining;
-        InviteTimerText.Text = remaining.TotalSeconds > 0
-            ? $"приглашение действует {remaining.Minutes}:{remaining.Seconds:00}"
-            : "приглашение истекло";
+        // Если QR ещё не нарисован для этого приглашения (окно открыли после старта сервера),
+        // рисуем его сейчас. Раньше окно показывало таймер, но пустой белый квадрат.
+        if (QrImage.Source is null || _renderedInviteCode != invite.Code)
+        {
+            RenderInvite();
+            return;
+        }
+
+        InviteTimerText.Text = "приглашение действует " +
+                               invite.Remaining.ToString(@"m\:ss", CultureInfo.InvariantCulture);
     }
 
     private void RenderInvite()
@@ -144,11 +199,14 @@ public partial class MainWindow : Window
             QrImage.Source = null;
             InviteText.Text = "—";
             InviteTimerText.Text = string.Empty;
+            _renderedInviteCode = null;
             return;
         }
 
         var invite = _runtime.RefreshInvite();
         InviteText.Text = invite.Code;
+        InviteTimerText.Text = "приглашение действует " +
+                               invite.Remaining.ToString(@"m\:ss", CultureInfo.InvariantCulture);
 
         var payload = InvitePayload.Create(
             _runtime.Identity.HostIdText,
@@ -157,8 +215,19 @@ public partial class MainWindow : Window
             _runtime.Identity.FingerprintSha256,
             invite.Code);
 
-        QrImage.Source = RenderQr(payload.ToJson());
-        InviteTimerText.Text = "приглашение действует " + invite.Remaining.ToString(@"m\:ss", CultureInfo.InvariantCulture);
+        try
+        {
+            QrImage.Source = RenderQr(payload.ToJson());
+            _renderedInviteCode = invite.Code;
+            DiagnosticText.Text = string.Empty;
+        }
+        catch (Exception ex)
+        {
+            _renderedInviteCode = null;
+            QrImage.Source = null;
+            DiagnosticText.Text = "Не удалось построить QR-код: " + ex.Message +
+                                  " Введите данные вручную в приложении на телефоне.";
+        }
     }
 
     private static BitmapImage? RenderQr(string text)
@@ -179,51 +248,88 @@ public partial class MainWindow : Window
     private void UpdateSensors()
     {
         var frame = _runtime.Collector.Latest;
-        if (frame is null || ReferenceEquals(frame, _displayedFrame))
+        if (frame is not null && !ReferenceEquals(frame, _displayedFrame))
         {
-            return;
-        }
-
-        _displayedFrame = frame;
-        if (!ReferenceEquals(frame.Catalog, _displayedCatalog))
-        {
-            _displayedCatalog = frame.Catalog;
-            _byDeviceAndMetric = frame.Catalog.Sensors
-                .GroupBy(s => (s.DeviceId, s.MetricKey))
-                .ToDictionary(g => g.Key, g => g.First().SensorId);
-            _deviceLabels = frame.Catalog.Devices.ToDictionary(d => d.DeviceId, d => d.Label, StringComparer.Ordinal);
-        }
-
-        var byId = frame.Snapshot.Samples.ToDictionary(s => s.SensorId, StringComparer.Ordinal);
-
-        foreach (var descriptor in frame.Catalog.Sensors)
-        {
-            if (!_rowsBySensor.TryGetValue(descriptor.SensorId, out var row))
+            _displayedFrame = frame;
+            if (!ReferenceEquals(frame.Catalog, _displayedCatalog))
             {
-                row = new SensorRow(descriptor.SensorId, descriptor.Label);
-                _rowsBySensor[descriptor.SensorId] = row;
-                _sensors.Add(row);
+                _displayedCatalog = frame.Catalog;
+                _byDeviceAndMetric = frame.Catalog.Sensors
+                    .GroupBy(s => (s.DeviceId, s.MetricKey))
+                    .ToDictionary(g => g.Key, g => g.First().SensorId);
+                _deviceLabels = frame.Catalog.Devices.ToDictionary(d => d.DeviceId, d => d.Label, StringComparer.Ordinal);
             }
 
-            var detail = _deviceLabels.GetValueOrDefault(descriptor.DeviceId, descriptor.DeviceId);
+            var byId = frame.Snapshot.Samples.ToDictionary(s => s.SensorId, StringComparer.Ordinal);
 
-            if (!byId.TryGetValue(descriptor.SensorId, out var reading))
+            foreach (var descriptor in frame.Catalog.Sensors)
             {
-                row.Display = "—";
-                row.Detail = detail + " · нет в снимке";
-                continue;
-            }
+                if (!_rowsBySensor.TryGetValue(descriptor.SensorId, out var row))
+                {
+                    row = new SensorRow(
+                        descriptor.SensorId,
+                        descriptor.Label,
+                        _deviceLabels.GetValueOrDefault(descriptor.DeviceId, descriptor.DeviceId));
+                    _rowsBySensor[descriptor.SensorId] = row;
+                    _sensors.Add(row);
+                    _sensorView.Refresh();
+                }
 
-            if (reading.Status != SensorStatus.Ok || reading.Value is null)
-            {
-                row.Display = "—";
-                row.Detail = $"{detail} · {StatusText(reading.Reason)}";
-                continue;
-            }
+                row.Group = _deviceLabels.GetValueOrDefault(descriptor.DeviceId, descriptor.DeviceId);
+                var detail = row.Group;
 
-            row.Detail = detail;
-            row.Display = FormatValue(descriptor, reading.Value.Value, _byDeviceAndMetric, byId);
+                if (!byId.TryGetValue(descriptor.SensorId, out var reading))
+                {
+                    row.Display = "—";
+                    row.Detail = detail + " · нет в свежем снимке";
+                    row.ValueBrush = ValueOffline;
+                    row.DetailBrush = DetailWarn;
+                    continue;
+                }
+
+                if (reading.Status != SensorStatus.Ok || reading.Value is null)
+                {
+                    row.Display = "—";
+                    row.Detail = $"{detail} · {StatusText(reading.Reason)}";
+                    row.ValueBrush = ValueWaiting;
+                    row.DetailBrush = DetailWarn;
+                    continue;
+                }
+
+                row.Detail = detail;
+                row.Display = FormatValue(descriptor, reading.Value.Value, _byDeviceAndMetric, byId);
+                row.ValueBrush = ValueOk;
+                row.DetailBrush = DetailOk;
+            }
         }
+
+        if (_sensors.Count == 0)
+        {
+            CollectorStateText.Text = _runtime.Server.IsRunning && !_runtime.Collector.Demand
+                ? "сбор приостановлен: нет потребителей"
+                : "датчики ещё не обнаружены";
+        }
+    }
+
+    private void UpdateSelfStats()
+    {
+        var now = DateTime.UtcNow;
+        var cpu = _self.TotalProcessorTime;
+        var elapsed = (now - _lastStatsAt).TotalMilliseconds;
+
+        if (elapsed > 0)
+        {
+            var percent = 100d * (cpu - _lastCpuTime).TotalMilliseconds / (elapsed * Environment.ProcessorCount);
+            _self.Refresh();
+            SelfStatsText.Text = string.Format(
+                CultureInfo.CurrentCulture,
+                "Потребление: {0:0.0} % CPU · {1:0} МБ",
+                percent,
+                _self.WorkingSet64 / 1024d / 1024d);
+        }
+
+        _lastCpuTime = cpu;
+        _lastStatsAt = now;
     }
 
     private static string FormatValue(
@@ -327,10 +433,6 @@ public partial class MainWindow : Window
         if (_runtime.Server.IsRunning)
         {
             await _runtime.StopAsync().ConfigureAwait(true);
-            ToggleServerButton.Content = "Запустить сервер";
-            QrImage.Source = null;
-            InviteText.Text = "—";
-            InviteTimerText.Text = string.Empty;
             DiagnosticText.Text = "Сервер остановлен. Телефоны не получают данные.";
         }
         else
@@ -339,6 +441,7 @@ public partial class MainWindow : Window
         }
 
         UpdateServerState();
+        UpdateInvite();
     }
 
     private void OnRefreshInvite(object sender, RoutedEventArgs e)
@@ -352,6 +455,41 @@ public partial class MainWindow : Window
         RenderInvite();
     }
 
+    private void OnCopyInvite(object sender, RoutedEventArgs e)
+    {
+        var payload = _runtime.BuildInvitePayload();
+        if (payload is null)
+        {
+            DiagnosticText.Text = "Данные подключения доступны только при работающем сервере.";
+            return;
+        }
+
+        try
+        {
+            Clipboard.SetText(payload);
+            DiagnosticText.Text = "Данные подключения скопированы. Вставьте их в приложении на телефоне.";
+        }
+        catch (Exception)
+        {
+            DiagnosticText.Text = "Буфер обмена занят другим приложением.";
+        }
+    }
+
+    private void OnHideClick(object sender, RoutedEventArgs e) => Close();
+
+    private void OnFirewallClick(object sender, RoutedEventArgs e)
+    {
+        if (FirewallRule.IsPresent())
+        {
+            DiagnosticText.Text = "Правило брандмауэра уже добавлено.";
+            return;
+        }
+
+        DiagnosticText.Text = FirewallRule.TryAdd()
+            ? "Windows запросил подтверждение правила. Разрешите доступ для частной сети."
+            : "Не удалось добавить правило: запрос на повышение прав отклонён.";
+    }
+
     private void OnRevokeClient(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.Tag is not string clientId)
@@ -362,21 +500,36 @@ public partial class MainWindow : Window
         _runtime.Pairing.Revoke(clientId);
         DiagnosticText.Text = "Доступ телефона отозван, его поток закрыт.";
         UpdateClients();
+        UpdateServerState();
     }
 
-
+    private static Brush Frozen(string color)
+    {
+        var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color));
+        brush.Freeze();
+        return brush;
+    }
 }
 
-public sealed class SensorRow(string sensorId, string label) : INotifyPropertyChanged
+public sealed class SensorRow(string sensorId, string label, string group) : INotifyPropertyChanged
 {
     private string _display = "—";
     private string _detail = string.Empty;
+    private string _group = group;
+    private Brush _valueBrush = Brushes.Gray;
+    private Brush _detailBrush = Brushes.Gray;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public string SensorId { get; } = sensorId;
 
     public string Label { get; } = label;
+
+    public string Group
+    {
+        get => _group;
+        set => Set(ref _group, value);
+    }
 
     public string Display
     {
@@ -390,9 +543,21 @@ public sealed class SensorRow(string sensorId, string label) : INotifyPropertyCh
         set => Set(ref _detail, value);
     }
 
-    private void Set(ref string field, string value, [CallerMemberName] string? name = null)
+    public Brush ValueBrush
     {
-        if (field == value)
+        get => _valueBrush;
+        set => Set(ref _valueBrush, value);
+    }
+
+    public Brush DetailBrush
+    {
+        get => _detailBrush;
+        set => Set(ref _detailBrush, value);
+    }
+
+    private void Set<T>(ref T field, T value, [CallerMemberName] string? name = null)
+    {
+        if (EqualityComparer<T>.Default.Equals(field, value))
         {
             return;
         }

@@ -148,4 +148,35 @@ public sealed class TelemetryCollectorTests
         Assert.Equal(SensorStatus.Ok, reading.Status);
         Assert.Equal(0, reading.Value);
     }
+
+    [Fact]
+    public async Task Stops_polling_and_publishing_without_consumers()
+    {
+        var polls = 0;
+        var provider = new FakeProvider("test", FakeProvider.Sensor("sensor-1"))
+        {
+            PollOverride = () =>
+            {
+                Interlocked.Increment(ref polls);
+                return new Dictionary<string, ProviderValue>(StringComparer.Ordinal)
+                {
+                    ["sensor-1"] = ProviderValue.Ok(1),
+                };
+            },
+        };
+
+        await using var collector = new TelemetryCollector([provider], Telemetry.Fast);
+        collector.Start();
+
+        await Telemetry.WaitForFrame(collector, f => Telemetry.Reading(f, "sensor-1").Status == SensorStatus.Ok);
+        collector.SetDemand(false);
+        await Task.Delay(150);
+
+        var afterIdle = Volatile.Read(ref polls);
+        var lastFrame = collector.Latest;
+        await Task.Delay(200);
+
+        Assert.Equal(afterIdle, Volatile.Read(ref polls));
+        Assert.Same(lastFrame, collector.Latest);
+    }
 }

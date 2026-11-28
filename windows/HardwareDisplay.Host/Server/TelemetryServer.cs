@@ -39,6 +39,9 @@ public sealed class TelemetryServer
 
     public bool IsRunning => _app is not null;
 
+    /// <summary>Число активных потоков телеметрии изменилось: хост включает сбор по требованию.</summary>
+    public event Action? SessionsChanged;
+
     public IPAddress? BoundAddress { get; private set; }
 
     public int BoundPort { get; private set; }
@@ -295,6 +298,8 @@ public sealed class TelemetryServer
             DangerousEnableCompression = true,
         }).ConfigureAwait(false);
 
+        SessionsChanged?.Invoke();
+
         try
         {
             await TelemetrySession.RunAsync(socket, _collector, _identity.HostIdText, handle, TimeSpan.FromSeconds(5)).ConfigureAwait(false);
@@ -310,6 +315,7 @@ public sealed class TelemetryServer
             }
 
             handle.Dispose();
+            SessionsChanged?.Invoke();
         }
     }
 
@@ -327,6 +333,7 @@ public sealed class TelemetryServer
         handle.CloseStatus = WebSocketCloseStatus.PolicyViolation;
         handle.CloseReason = "revoked";
         handle.Cancellation.Cancel();
+        SessionsChanged?.Invoke();
     }
 
     private static string? ReadBearer(HttpRequest request)

@@ -6,8 +6,7 @@ import android.net.Network
 import android.os.SystemClock
 import dev.hardwaredisplay.data.AppDatabase
 import dev.hardwaredisplay.data.CardEntity
-import dev.hardwaredisplay.data.CardRole
-import dev.hardwaredisplay.data.CardView
+import dev.hardwaredisplay.data.GRID_COLUMNS
 import dev.hardwaredisplay.data.HostEntity
 import dev.hardwaredisplay.data.PresetEntity
 import dev.hardwaredisplay.data.SessionRecord
@@ -534,6 +533,7 @@ class SessionRepository(
                     hostId = host.hostId,
                     name = spec.name,
                     position = index,
+                    accent = spec.accent,
                 )
             )
             db.presets().insertCards(
@@ -552,27 +552,20 @@ class SessionRepository(
     ): List<CardEntity> {
         val cards = mutableListOf<CardEntity>()
 
-        fun card(sensorId: String, position: Int, role: CardRole): CardEntity? {
-            val sensor = catalog.sensors[sensorId] ?: return null
-            return CardEntity(
+        spec.cards.forEachIndexed { index, card ->
+            val sensor = catalog.sensors[card.sensorId] ?: return@forEachIndexed
+            cards += CardEntity(
                 cardId = UUID.randomUUID().toString(),
                 presetId = presetId,
-                position = position,
-                role = role.name,
-                view = CardView.NUMBER.name,
+                position = index,
                 hostId = hostId,
                 sensorId = sensor.sensorId,
                 deviceKind = catalog.devices[sensor.deviceId]?.kind.orEmpty(),
                 metricKey = sensor.metricKey,
+                widget = card.widget.name,
+                span = card.span.coerceIn(1, GRID_COLUMNS),
+                tall = card.tall,
             )
-        }
-
-        card(spec.primarySensorId, 0, CardRole.PRIMARY)?.let { cards += it }
-        spec.secondarySensorIds.forEachIndexed { index, sensorId ->
-            card(sensorId, index + 1, CardRole.SECONDARY)?.let { cards += it }
-        }
-        spec.compareSensorIds.forEachIndexed { index, sensorId ->
-            card(sensorId, 100 + index, CardRole.COMPARE)?.let { cards += it }
         }
 
         return cards

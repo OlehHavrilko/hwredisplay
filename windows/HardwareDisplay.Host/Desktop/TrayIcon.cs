@@ -72,13 +72,29 @@ internal sealed class TrayIcon : IDisposable
         var running = runtime.Server.IsRunning;
         var sessions = runtime.Server.ActiveSessions;
 
-        _statusItem.Text = running
+        var status = running
             ? $"Сервер работает · {Sessions(sessions)}"
             : "Сервер остановлен";
-        _serverItem.Text = running ? "Остановить сервер" : "Запустить сервер";
-        _icon.Text = running
+        var server = running ? "Остановить сервер" : "Запустить сервер";
+        var tooltip = running
             ? $"HardwareDisplay · {Sessions(sessions)}"
             : "HardwareDisplay · сервер остановлен";
+
+        // NotifyIcon.Text — вызов Win32: не трогаем значок, пока состояние не изменилось.
+        if (_statusItem.Text != status)
+        {
+            _statusItem.Text = status;
+        }
+
+        if (_serverItem.Text != server)
+        {
+            _serverItem.Text = server;
+        }
+
+        if (_icon.Text != tooltip)
+        {
+            _icon.Text = tooltip;
+        }
     }
 
     public void Notify(string title, string text) =>

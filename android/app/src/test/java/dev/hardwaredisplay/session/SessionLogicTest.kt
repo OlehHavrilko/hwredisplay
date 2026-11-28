@@ -40,15 +40,16 @@ class SessionLogicTest {
     fun buildsOverviewAndMemoryPresetsFromCpuOnlyCatalog() {
         val presets = buildDefaultPresets(CatalogModel.from(cpuCatalog))
 
-        assertEquals(listOf("Основное", "Память"), presets.map { it.name })
-        val overview = presets.first()
-        assertEquals("cpu-01-time", overview.primarySensorId)
-        assertTrue(overview.secondarySensorIds.isNotEmpty())
-        assertTrue(overview.secondarySensorIds.size <= 4)
-        assertTrue(overview.compareSensorIds.size <= 2)
+        assertEquals(listOf("Обзор", "Память"), presets.map { it.name })
 
-        val memory = presets[1]
-        assertEquals("memory-01-used-percent", memory.primarySensorId)
+        val overview = presets.first()
+        assertTrue(overview.cards.isNotEmpty())
+        assertTrue(overview.cards.all { it.span in 1..4 })
+        assertEquals("cpu-01-time", overview.cards.first().sensorId)
+        assertTrue(overview.cards.any { it.sensorId.startsWith("memory-01") })
+
+        val memory = presets.first { it.name == "Память" }
+        assertEquals("memory-01-used-percent", memory.cards.first().sensorId)
     }
 
     @Test
@@ -56,17 +57,23 @@ class SessionLogicTest {
         val catalog = cpuCatalog.copy(
             devices = cpuCatalog.devices + DeviceDto("gpu-01", "gpu", "Видеокарта"),
             sensors = cpuCatalog.sensors + listOf(
-                sensor("gpu-01-busy", "gpu-01", "gpu.busy.percent", "percent"),
+                sensor("gpu-01-busy", "gpu-01", "gpu.utilization.percent", "percent"),
                 sensor("gpu-01-temp", "gpu-01", "gpu.temperature.core", "celsius"),
                 sensor("gpu-01-hotspot", "gpu-01", "gpu.temperature.hotspot", "celsius"),
             ),
         )
 
         val presets = buildDefaultPresets(CatalogModel.from(catalog))
+        val names = presets.map { it.name }
 
-        assertEquals(listOf("Основное", "Память", "Температуры", "Видеокарта"), presets.map { it.name })
+        assertTrue(names.contains("Обзор"))
+        assertTrue(names.contains("Температуры"))
+        assertTrue(names.contains("Игры"))
+
         val temperatures = presets.first { it.name == "Температуры" }
-        assertEquals("celsius", catalog.sensors.first { it.sensorId == temperatures.primarySensorId }.unit)
+        val celsius = catalog.sensors.associateBy { it.sensorId }
+        assertTrue(temperatures.cards.isNotEmpty())
+        assertTrue(temperatures.cards.all { celsius[it.sensorId]?.unit == "celsius" })
     }
 
     @Test

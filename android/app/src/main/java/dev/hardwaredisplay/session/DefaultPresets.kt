@@ -1,18 +1,24 @@
 package dev.hardwaredisplay.session
 
+import dev.hardwaredisplay.data.DEFAULT_ACCENT
+import dev.hardwaredisplay.data.GRID_COLUMNS
+import dev.hardwaredisplay.data.WidgetKind
 import dev.hardwaredisplay.protocol.DeviceKind
 import dev.hardwaredisplay.protocol.SensorDto
 import dev.hardwaredisplay.protocol.SensorUnit
 
-data class PresetSpec(
-    val name: String,
-    val primarySensorId: String,
-    val secondarySensorIds: List<String>,
-    val compareSensorIds: List<String>,
+data class CardSpec(
+    val sensorId: String,
+    val widget: WidgetKind,
+    val span: Int,
+    val tall: Boolean = false,
 )
 
-private const val MAX_SECONDARY = 4
-private const val MAX_COMPARE = 2
+data class PresetSpec(
+    val name: String,
+    val accent: String,
+    val cards: List<CardSpec>,
+)
 
 /**
  * Стартовые пресеты строятся из фактического каталога: карточки создаются только для
@@ -24,57 +30,104 @@ fun buildDefaultPresets(catalog: CatalogModel): List<PresetSpec> {
         return emptyList()
     }
 
+    fun kindOf(sensor: SensorDto): String? = catalog.devices[sensor.deviceId]?.kind
+
+    fun find(key: String, kind: String? = null): SensorDto? = sensors.firstOrNull {
+        it.metricKey == key && (kind == null || kindOf(it) == kind)
+    }
+
+    val cpu = sensors.filter { kindOf(it) == DeviceKind.CPU }
+    val gpu = sensors.filter { kindOf(it) == DeviceKind.GPU }
+    val memory = sensors.filter { kindOf(it) == DeviceKind.MEMORY }
+    val storage = sensors.filter { kindOf(it) == DeviceKind.STORAGE }
+    val temperatures = sensors.filter { it.unit == SensorUnit.CELSIUS }
+
     val presets = mutableListOf<PresetSpec>()
 
-    val cpuBusy = sensors.firstOrNull { it.metricKey == "cpu.time_busy.percent" }
-    val overviewPrimary = cpuBusy ?: sensors.first()
-    presets += build(
-        name = "Основное",
-        primary = overviewPrimary,
-        candidates = sensors.filter { it.sensorId != overviewPrimary.sensorId },
-    )
+    // «Обзор»: четыре крупных показателя и мелочь под ними.
+    run {
+        val cards = mutableListOf<CardSpec>()
+        find("cpu.time_busy.percent")?.let { cards += CardSpec(it.sensorId, WidgetKind.GAUGE, 2, tall = true) }
+        memory.firstOrNull { it.unit == SensorUnit.PERCENT }
+            ?.let { cards += CardSpec(it.sensorId, WidgetKind.BAR, 2, tall = true) }
+        find("gpu.utilization.percent")?.let { cards += CardSpec(it.sensorId, WidgetKind.GAUGE, 2, tall = true) }
+        find("gpu.memory.used.percent")?.let { cards += CardSpec(it.sensorId, WidgetKind.BAR, 2, tall = true) }
 
-    val memory = sensors.filter { kindOf(catalog, it) == DeviceKind.MEMORY }
-    val memoryPrimary = memory.firstOrNull { it.unit == SensorUnit.PERCENT } ?: memory.firstOrNull()
-    if (memoryPrimary != null) {
-        presets += build(
-            name = "Память",
-            primary = memoryPrimary,
-            candidates = memory.filter { it.sensorId != memoryPrimary.sensorId },
+        val extras = buildList {
+            gpu.firstOrNull { it.metricKey.startsWith("gpu.temperature") }?.let { add(it) }
+            cpu.firstOrNull { it.metricKey.startsWith("cpu.temperature") }?.let { add(it) }
+            storage.firstOrNull { it.metricKey == "disk.read.bytes_per_second" }?.let { add(it) }
+            storage.firstOrNull { it.metricKey == "disk.write.bytes_per_second" }?.let { add(it) }
+        }
+        extras.take(4).forEach { cards += CardSpec(it.sensorId, WidgetKind.NUMBER, 2) }
+
+        if (cards.isEmpty()) {
+            cards += CardSpec(sensors.first().sensorId, WidgetKind.NUMBER, 4, tall = true)
+        }
+
+        presets += PresetSpec("Обзор", DEFAULT_ACCENT, cards)
+    }
+
+    // «Игры»: график GPU и температуры, чтобы видеть троттлинг.
+    if (gpu.isNotEmpty() || temperatures.isNotEmpty()) {
+        val cards = mutableListOf<CardSpec>()
+        find("gpu.utilization.percent")
+            ?.let { cards += CardSpec(it.sensorId, WidgetKind.CHART, GRID_COLUMNS, tall = true) }
+        gpu.firstOrNull { it.metricKey.contains("hotspot") }
+            ?.let { cards += CardSpec(it.sensorId, WidgetKind.NUMBER, 2) }
+        gpu.firstOrNull { it.metricKey.startsWith("gpu.temperature") }
+            ?.let { cards += CardSpec(it.sensorId, WidgetKind.NUMBER, 2) }
+        find("cpu.time_busy.percent")?.let { cards += CardSpec(it.sensorId, WidgetKind.SPARK, 4) }
+        gpu.firstOrNull { it.metricKey.startsWith("gpu.fan") }
+            ?.let { cards += CardSpec(it.sensorId, WidgetKind.NUMBER, 2) }
+        gpu.firstOrNull { it.metricKey == "gpu.memory.used.percent" }
+            ?.let { cards += CardSpec(it.sensorId, WidgetKind.BAR, 2) }
+
+        if (cards.size >= 2) {
+            presets += PresetSpec("Игры", "#71D6E7", cards)
+        }
+    }
+
+    // «Температуры»: все температурные датчики компактными карточками.
+    if (temperatures.size >= 2) {
+        presets += PresetSpec(
+            "Температуры",
+            "#FFCF79",
+            temperatures.take(12).map { CardSpec(it.sensorId, WidgetKind.NUMBER, 2) },
         )
     }
 
-    val temperatures = sensors.filter { it.unit == SensorUnit.CELSIUS }
-    if (temperatures.isNotEmpty()) {
-        presets += build(
-            name = "Температуры",
-            primary = temperatures.first(),
-            candidates = temperatures.drop(1),
-        )
+    // «Диски»: активность и скорость каждого накопителя.
+    if (storage.isNotEmpty()) {
+        val cards = mutableListOf<CardSpec>()
+        storage.firstOrNull { it.metricKey == "disk.busy.percent" }
+            ?.let { cards += CardSpec(it.sensorId, WidgetKind.BAR, GRID_COLUMNS, tall = true) }
+        storage.filter { it.metricKey == "disk.read.bytes_per_second" }
+            .take(4)
+            .forEach { cards += CardSpec(it.sensorId, WidgetKind.SPARK, 2) }
+        storage.filter { it.metricKey == "disk.write.bytes_per_second" }
+            .take(4)
+            .forEach { cards += CardSpec(it.sensorId, WidgetKind.SPARK, 2) }
+
+        if (cards.size >= 2) {
+            presets += PresetSpec("Диски", "#C2A7FF", cards)
+        }
     }
 
-    val gpu = sensors.filter { kindOf(catalog, it) == DeviceKind.GPU }
-    if (gpu.isNotEmpty()) {
-        val gpuPrimary = gpu.firstOrNull { it.unit == SensorUnit.PERCENT } ?: gpu.first()
-        presets += build(
-            name = "Видеокарта",
-            primary = gpuPrimary,
-            candidates = gpu.filter { it.sensorId != gpuPrimary.sensorId },
+    // «Память»: процент использования первым, затем занято и всего.
+    if (memory.isNotEmpty()) {
+        val ordered = listOfNotNull(
+            memory.firstOrNull { it.metricKey == "memory.used.percent" },
+            memory.firstOrNull { it.metricKey == "memory.used.bytes" },
+            memory.firstOrNull { it.metricKey == "memory.total.bytes" },
+        ).ifEmpty { memory.take(3) }
+
+        presets += PresetSpec(
+            "Память",
+            "#8FE388",
+            ordered.map { CardSpec(it.sensorId, WidgetKind.NUMBER, 2, tall = true) },
         )
     }
 
     return presets
 }
-
-private fun build(name: String, primary: SensorDto, candidates: List<SensorDto>): PresetSpec {
-    val secondary = candidates.take(MAX_SECONDARY).map { it.sensorId }
-    return PresetSpec(
-        name = name,
-        primarySensorId = primary.sensorId,
-        secondarySensorIds = secondary,
-        compareSensorIds = secondary.take(MAX_COMPARE),
-    )
-}
-
-private fun kindOf(catalog: CatalogModel, sensor: SensorDto): String? =
-    catalog.devices[sensor.deviceId]?.kind
