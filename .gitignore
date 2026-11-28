@@ -24,3 +24,6 @@ captures/
 *.keystore
 *.pfx
 keystore.properties
+
+__pycache__/
+*.pyc
